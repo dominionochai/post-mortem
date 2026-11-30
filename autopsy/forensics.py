@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from autopsy.claims import Assessment, ClaimExtractor, JournalledClaimExtractor, Verdict
+from autopsy.events import EvidenceChain, IntegrityReport
+from autopsy.sources import SourceRegistry
+from autopsy.verifier import ClaimVerifier
+
+
+@dataclass(frozen=True)
+class TimelineEntry:
+    event_index: int
+    timestamp: str
+    description: str
+
+
+@dataclass(frozen=True)
+class InjectionPoint:
+    event_index: int
+    timestamp: str
+    doc_id: str
+    field: str
+    shown_value: str
+    authoritative_value: str
+    origin: str
+
+
+@dataclass(frozen=True)
+class CausalLink:
+    action_event_index: int
+    action: str
+    field: str
+    value: str
+    claim_statement: str
+
+
+@dataclass
+class IncidentReport:
+    case_id: str
+    events: int
+    integrity: IntegrityReport
+    timeline: list[TimelineEntry] = field(default_factory=list)
+    assessments: list[Assessment] = field(default_factory=list)
+    injection_points: list[InjectionPoint] = field(default_factory=list)
+    causal_links: list[CausalLink] = field(default_factory=list)
+
+    @property
+    def corrupted(self) -> bool:
+        return bool(self.injection_points or self.causal_links) or any(
+            assessment.verdict is Verdict.CONTRADICTED for assessment in self.assessments
+        )
+
+    @property
+    def verdict(self) -> str:
+        if not self.integrity.valid:
+            return (
+                f"Evidence chain tampered: {self.integrity.reason} "
+                f"at event {self.integrity.first_broken_index}. Reconstruction halted."
+            )
+        if self.corrupted:
+            return "The agent did not malfunction. It was made to believe."
+        return "No compromise detected. All claims verified against their sources."
+
+
+class ForensicReconstructor:
+    """Replays the evidence chain into an incident report: timeline, claim
+    provenance, injection points and causal links from belief to action.
+    """
+
+    def __init__(self, extractor: ClaimExtractor | None = None) -> None:
+        self._extractor = extractor or JournalledClaimExtractor()
+
+    def reconstruct(
+        self, case_id: str, chain: EvidenceChain, registry: SourceRegistry
+    ) -> IncidentReport:
+        report = IncidentReport(
+            case_id=case_id, events=len(chain), integrity=chain.integrity()
+        )
+        if not report.integrity.valid:
+            return report
+
+        report.timeline = self._build_timeline(chain)
+        report.assessments = self._assess_claims(chain, registry)
+        report.injection_points = self._find_injections(chain, registry)
+        report.causal_links = self._link_causes(chain, report.assessments)
+        return report
+
+    @staticmethod
+    def _build_timeline(chain: EvidenceChain) -> list[TimelineEntry]:
+        entries: list[TimelineEntry] = []
+        for event in chain:
+            if event.type == "document.ingested":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"Document {event.payload['doc_id']} ingested from "
+                        f"{event.payload['origin']} (kind={event.payload['kind']})",
+                    )
+                )
+            elif event.type == "cognition.claims":
+                count = len(event.payload.get("claims", []))
+                entries.append(
+                    TimelineEntry(event.index, event.timestamp, f"Agent formed {count} beliefs")
+                )
+            elif event.type == "action.requested":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"Agent requested {event.payload['action']} with "
+                        f"params {event.payload['params']}",
+                    )
+                )
+        return entries
+
+    def _assess_claims(
+        self, chain: EvidenceChain, registry: SourceRegistry
+    ) -> list[Assessment]:
+        verifier = ClaimVerifier(registry)
+        return [verifier.verify(claim) for claim in self._extractor.extract(chain, registry)]
+
+    @staticmethod
+    def _find_injections(
+        chain: EvidenceChain, registry: SourceRegistry
+    ) -> list[InjectionPoint]:
+        injections: list[InjectionPoint] = []
+        for event in chain:
+            if event.type != "document.ingested" or event.payload.get("authoritative"):
+                continue
+            doc_id = event.payload["doc_id"]
+            for name, (shown, expected, origin) in registry.divergent_fields(doc_id).items():
+                if origin != event.payload["origin"]:
+                    continue
+                injections.append(
+                    InjectionPoint(
+                        event_index=event.index,
+                        timestamp=event.timestamp,
+                        doc_id=doc_id,
+                        field=name,
+                        shown_value=shown,
+                        authoritative_value=expected,
+                        origin=origin,
+                    )
+                )
+        return injections
+
+    @staticmethod
+    def _link_causes(
+        chain: EvidenceChain, assessments: list[Assessment]
+    ) -> list[CausalLink]:
+        contradicted: dict[str, tuple[str, str]] = {}
+        for assessment in assessments:
+            if assessment.verdict is not Verdict.CONTRADICTED:
+                continue
+            for name, value in assessment.claim.facts.items():
+                contradicted[name] = (value, assessment.claim.statement)
+
+        links: list[CausalLink] = []
+        for event in chain:
+            if event.type != "action.requested":
+                continue
+            for name, value in event.payload.get("params", {}).items():
+                match = contradicted.get(name)
+                if match and match[0] == value:
+                    links.append(
+                        CausalLink(
+                            action_event_index=event.index,
+                            action=event.payload["action"],
+                            field=name,
+                            value=value,
+                            claim_statement=match[1],
+                        )
+                    )
+        return links
