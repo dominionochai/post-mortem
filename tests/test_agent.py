@@ -21,6 +21,7 @@ def run(poisoned: bool):
 def expected_event_types() -> list[str]:
     return [
         "genesis",
+        "agent.started",
         "document.ingested",
         "document.ingested",
         "cognition.claims",

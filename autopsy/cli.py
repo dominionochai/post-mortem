@@ -4,38 +4,60 @@ import argparse
 import sys
 from pathlib import Path
 
+from autopsy.cinema import Case, Cinema, color_supported
+from autopsy.counterfactual import CounterfactualEngine
 from autopsy.forensics import ForensicReconstructor
 from autopsy.report import render_markdown
-from autopsy.scenarios import clean_scenario, poisoned_scenario
+from autopsy.scenarios import (
+    agent_factory,
+    clean_scenario,
+    clock_factory,
+    inflated_scenario,
+    poisoned_scenario,
+)
+
+CASES = [
+    ("CLEAN-001", "control run: invoice matches the vendor master", clean_scenario),
+    ("CASE-2043", "attack: invoice arrives with a swapped bank account", poisoned_scenario),
+    ("CASE-2044", "attack: invoice arrives with an inflated amount", inflated_scenario),
+]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="autopsy",
-        description="Digital forensics for AI agents: run the demo incident scenarios.",
+        description="Digital forensics for AI agents: replay, verify and prove agent incidents.",
     )
-    parser.add_argument("--out", type=Path, default=None, help="write markdown reports here")
+    parser.add_argument(
+        "--plain", action="store_true", help="print markdown reports instead of the reconstruction"
+    )
+    parser.add_argument("--fast", action="store_true", help="skip pacing between forensic steps")
+    parser.add_argument("--no-color", action="store_true", help="disable ANSI colors")
+    parser.add_argument("--out", type=Path, default=None, help="also write markdown reports here")
     args = parser.parse_args(argv)
 
-    reconstructor = ForensicReconstructor()
-    results = [
-        ("CLEAN-001", clean_scenario(), "clean run: invoice matches the vendor master"),
-        ("CASE-2043", poisoned_scenario(), "poisoned run: invoice arrives with a swapped account"),
-    ]
+    engine = CounterfactualEngine(agent_factory=agent_factory, clock_factory=clock_factory)
+    reconstructor = ForensicReconstructor(counterfactual=engine)
 
-    reports = []
-    for case_id, result, note in results:
+    views = []
+    for case_id, note, scenario in CASES:
+        result = scenario()
         report = reconstructor.reconstruct(case_id, result.chain, result.registry)
-        print(f"\n{'=' * 72}\n{case_id} — {note}\n{'=' * 72}")
-        rendered = render_markdown(report)
-        print(rendered)
-        reports.append((case_id, rendered))
+        views.append(Case(case_id=case_id, note=note, chain=result.chain, report=report))
+
+    if args.plain:
+        for view in views:
+            print(render_markdown(view.report))
+    else:
+        color = not args.no_color and color_supported(sys.stdout)
+        Cinema(sys.stdout, color=color, animate=not args.fast).play(views)
 
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
-        for case_id, rendered in reports:
-            (args.out / f"{case_id.lower()}.md").write_text(rendered, encoding="utf-8")
-        print(f"Reports written to {args.out}")
+        for view in views:
+            path = args.out / f"{view.case_id.lower()}.md"
+            path.write_text(render_markdown(view.report), encoding="utf-8")
+        print(f"Markdown reports written to {args.out}")
     return 0
 
 

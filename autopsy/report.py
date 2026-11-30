@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from autopsy.counterfactual import CounterfactualProof
 from autopsy.forensics import IncidentReport
+from autopsy.taint import TaintTrace, render_mermaid
 
 
 def render_markdown(report: IncidentReport) -> str:
@@ -51,8 +53,52 @@ def render_markdown(report: IncidentReport) -> str:
             )
         lines.append("")
 
+    if report.taint_traces:
+        lines.extend(_render_taint(report.taint_traces))
+
+    if report.counterfactual is not None:
+        lines.extend(_render_counterfactual(report.counterfactual))
+
     lines.append("## Verdict")
     lines.append("")
     lines.append(f"**{report.verdict}**")
     lines.append("")
     return "\n".join(lines)
+
+
+def _render_taint(traces: list[TaintTrace]) -> list[str]:
+    lines = ["## Contamination trace", ""]
+    for trace in traces:
+        lines.append(
+            f"### `{trace.field}` entered via {trace.origin} — {trace.depth} hops "
+            f"from source to damage"
+        )
+        lines.append("")
+        lines.append("```mermaid")
+        lines.append(render_mermaid(trace))
+        lines.append("```")
+        lines.append("")
+    return lines
+
+
+def _render_counterfactual(proof: CounterfactualProof) -> list[str]:
+    lines = ["## Counterfactual proof", ""]
+    if proof.fidelity_holds:
+        lines.append(
+            "- World reconstruction fidelity: **HELD** — replay reproduced the original run"
+        )
+    else:
+        lines.append(
+            "- World reconstruction fidelity: **FAILED** — replay diverged from the original run"
+        )
+    for edit in proof.edits:
+        lines.append(
+            f"- Surgical edit: `{edit.field}` of `{edit.doc_id}` (from {edit.origin}) "
+            f"restored `'{edit.corrupted_value}'` → `'{edit.restored_value}'`"
+        )
+    for name, (before, after) in proof.divergent_params.items():
+        lines.append(f"- Outcome flip: `{name}` `'{before}'` → `'{after}'`")
+    lines.append("")
+    lines.append(f"**{proof.conclusion}**")
+    lines.append("")
+    return lines

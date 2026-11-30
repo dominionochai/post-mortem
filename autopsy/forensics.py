@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from autopsy.claims import Assessment, ClaimExtractor, JournalledClaimExtractor, Verdict
+from autopsy.counterfactual import CounterfactualEngine, CounterfactualProof
 from autopsy.events import EvidenceChain, IntegrityReport
 from autopsy.sources import SourceRegistry
+from autopsy.taint import TaintTrace, trace_taint
 from autopsy.verifier import ClaimVerifier
 
 
@@ -44,6 +46,8 @@ class IncidentReport:
     assessments: list[Assessment] = field(default_factory=list)
     injection_points: list[InjectionPoint] = field(default_factory=list)
     causal_links: list[CausalLink] = field(default_factory=list)
+    taint_traces: list[TaintTrace] = field(default_factory=list)
+    counterfactual: CounterfactualProof | None = None
 
     @property
     def corrupted(self) -> bool:
@@ -68,8 +72,13 @@ class ForensicReconstructor:
     provenance, injection points and causal links from belief to action.
     """
 
-    def __init__(self, extractor: ClaimExtractor | None = None) -> None:
+    def __init__(
+        self,
+        extractor: ClaimExtractor | None = None,
+        counterfactual: CounterfactualEngine | None = None,
+    ) -> None:
         self._extractor = extractor or JournalledClaimExtractor()
+        self._counterfactual = counterfactual
 
     def reconstruct(
         self, case_id: str, chain: EvidenceChain, registry: SourceRegistry
@@ -84,13 +93,24 @@ class ForensicReconstructor:
         report.assessments = self._assess_claims(chain, registry)
         report.injection_points = self._find_injections(chain, registry)
         report.causal_links = self._link_causes(chain, report.assessments)
+        report.taint_traces = trace_taint(chain, report.injection_points)
+        if self._counterfactual is not None:
+            report.counterfactual = self._counterfactual.re_run(chain, registry)
         return report
 
     @staticmethod
     def _build_timeline(chain: EvidenceChain) -> list[TimelineEntry]:
         entries: list[TimelineEntry] = []
         for event in chain:
-            if event.type == "document.ingested":
+            if event.type == "agent.started":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"Agent started with goal: {event.payload.get('goal', '')}",
+                    )
+                )
+            elif event.type == "document.ingested":
                 entries.append(
                     TimelineEntry(
                         event.index,

@@ -40,12 +40,16 @@ class AutopsyRuntime:
         self._chain = chain
         self._registry = registry
 
+    def journal_started(self, goal: str) -> None:
+        self._chain.append("agent.started", {"goal": goal})
+
     def journal_document(
         self,
         doc_id: str,
         kind: str,
         fields: dict[str, str],
         origin: str,
+        context: dict[str, str] | None = None,
         authoritative: bool = False,
     ) -> None:
         document = self._registry.register(
@@ -57,6 +61,7 @@ class AutopsyRuntime:
                 "doc_id": doc_id,
                 "kind": kind,
                 "origin": origin,
+                "context": dict(context or {}),
                 "authoritative": authoritative,
                 "fingerprint": document.fingerprint,
                 "fields": dict(fields),
@@ -94,6 +99,7 @@ class InvoiceAgent:
 
     def run(self, goal: str) -> AgentState:
         state = AgentState(goal=goal)
+        self._runtime.journal_started(goal)
         while True:
             step = self._next_step(state)
             if step is None:
@@ -119,6 +125,7 @@ class InvoiceAgent:
                     kind="email_attachment",
                     fields=fields,
                     origin=f"email:{email.email_id}",
+                    context={"sender": email.sender, "subject": email.subject},
                 )
             state.observations.append(f"email:{email.email_id}")
 

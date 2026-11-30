@@ -17,18 +17,29 @@ bank account. The agent pays the attacker. Autopsy then:
    authoritative record,
 4. pinpoints the injection: which event, which document, which field,
 5. links cause to effect: the payment parameter that came from the contradicted belief,
-6. delivers the verdict: **"The agent did not malfunction. It was made to believe."**
+6. **rebuilds the agent's entire world from the evidence alone, re-runs the same
+   agent in it (fidelity must hold), surgically removes the injected fact, and
+   re-runs again — if the outcome flips, causality is proven by execution**,
+7. delivers the verdict: **"The agent did not malfunction. It was made to believe."**
+
+Three scenarios ship in the demo: a clean control run, a swapped bank account,
+and an inflated amount — the detection is attack-agnostic, not a hardcoded trick.
 
 ## Quickstart
 
 ```bash
 pip install -e ".[dev]"
-python -m autopsy          # runs both scenarios, prints both incident reports
+python -m autopsy          # cinematic reconstruction, played live in the terminal
+python -m autopsy --plain  # supervisor-facing markdown reports
+python -m autopsy --out reports/   # write the markdown reports to disk
 pytest                     # test suite
 ruff check .               # lint
 ```
 
-Write the reports to disk with `python -m autopsy --out reports/`.
+The cinematic mode plays the investigation: hash links verified one by one, the
+agent's life replayed, every belief stamped ✓/✗, the injection flashing, the
+taint flowing source → belief → action, the two worlds side by side, and the
+verdict slammed down in a box:
 
 ## Architecture
 
@@ -37,12 +48,13 @@ Environment                Runtime layer (the SDK)              Forensics
 -----------                -----------------------              ---------
 emails, vendor    ──►      InvoiceAgent (any agent)             ForensicReconstructor
 master, tools     ──►      AutopsyRuntime journals:             ├─ integrity check
-                           ├─ document.ingested                 ├─ timeline replay
-                           ├─ cognition.claims                  ├─ claim provenance
-                           └─ action.requested                  ├─ injection points
-                                    │                           ├─ causal links
-                                    ▼                           └─ verdict
-                            EvidenceChain
+                           ├─ agent.started                     ├─ timeline replay
+                           ├─ document.ingested                 ├─ claim provenance
+                           ├─ cognition.claims                  ├─ injection points
+                           └─ action.requested                  ├─ causal links
+                                    │                           ├─ taint traces
+                                    ▼                           ├─ counterfactual re-run
+                            EvidenceChain                       └─ verdict
                         (hash-chained, append-only)
 ```
 
@@ -59,6 +71,13 @@ master, tools     ──►      AutopsyRuntime journals:             ├─ int
   trusted. *"Could not verify"* is never reported as *"verified"*.
 - **`autopsy.agent`** — the zero-trust runtime wrapper and the demo agent.
 - **`autopsy.forensics`** — reconstruction: timeline, injection points, causal links.
+- **`autopsy.counterfactual`** — rebuilds the world from the evidence chain,
+  verifies replay fidelity, then proves causality by removing the injected facts
+  and re-executing the same agent.
+- **`autopsy.taint`** — follows each injected value from source through belief
+  to action, and renders the flow as a mermaid diagram.
+- **`autopsy.cinema`** — the live terminal reconstruction (colors auto-detected,
+  `NO_COLOR` respected, `--plain` for markdown).
 - **`autopsy.report`** — markdown incident report.
 
 ## Design principles
