@@ -15,11 +15,14 @@ from autopsy.scenarios import (
     inflated_scenario,
     poisoned_scenario,
 )
+from autopsy.swarm import contagion_scenario, quarantine_scenario
 
 CASES = [
     ("CLEAN-001", "control run: invoice matches the vendor master", clean_scenario),
     ("CASE-2043", "attack: invoice arrives with a swapped bank account", poisoned_scenario),
     ("CASE-2044", "attack: invoice arrives with an inflated amount", inflated_scenario),
+    ("CASE-SWARM", "attack: one poisoned email spreads agent to agent", contagion_scenario),
+    ("CASE-IMMUNE", "same swarm, monitor enabled: watch the attack die", quarantine_scenario),
 ]
 
 

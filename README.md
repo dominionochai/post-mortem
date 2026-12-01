@@ -22,14 +22,27 @@ bank account. The agent pays the attacker. Autopsy then:
    re-runs again — if the outcome flips, causality is proven by execution**,
 7. delivers the verdict: **"The agent did not malfunction. It was made to believe."**
 
-Three scenarios ship in the demo: a clean control run, a swapped bank account,
-and an inflated amount — the detection is attack-agnostic, not a hardcoded trick.
+Beyond the post-mortem, Autopsy has two more modes:
+
+- **The Immune System** — in enforce mode the runtime is a zero-trust reference
+  monitor: no action executes until its parameters trace to verified beliefs.
+  The same poisoned invoice now ends with `⛔ action frozen` — you watch the
+  attack fail.
+- **Patient Zero** — a four-agent swarm where one poisoned email cascades
+  controller → payments → treasurer. The contagion map names patient zero,
+  the spread edges, the healthy agents, and the cascade depth. With the
+  monitor enabled, the swarm is **quarantined at patient zero**: the
+  contamination never leaves the first mind.
+
+Five scenarios ship in the demo: a clean control run, a swapped bank account,
+an inflated amount, the open swarm, and the quarantined swarm — detection is
+attack-agnostic, not a hardcoded trick.
 
 ## Quickstart
 
 ```bash
 pip install -e ".[dev]"
-python -m autopsy          # cinematic reconstruction, played live in the terminal
+python -m autopsy          # five cases: control, two attacks, swarm, quarantined swarm
 python -m autopsy --plain  # supervisor-facing markdown reports
 python -m autopsy --out reports/   # write the markdown reports to disk
 pytest                     # test suite
@@ -89,6 +102,28 @@ master, tools     ──►      AutopsyRuntime journals:             ├─ int
   evidence is never reported as success.
 - **Deterministic where it matters.** Injectable clocks make the forensic
   scenarios and their tests fully reproducible.
+
+## Standing on her research — citations
+
+Autopsy operationalizes the research program of **Aliza Bano** (Founder & CEO,
+Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
+
+- **ALIZA: Autonomous Learning Intelligence for Zero-trust Agents**
+  (Ayush Upadhyay, Aliza Bano, Kumaran K — VIT Chennai): the zero-trust
+  reference monitor for tool-using LLM agents, multi-signal behavioral risk
+  scoring, and cryptographic hash-chained audit logging. Autopsy's
+  `EvidenceChain` and enforce-mode `AutopsyRuntime` are a working
+  implementation of that architecture.
+- **CiteGuard / Cite & Slayy** claim-support verification, and its epistemic
+  rule that *"could not verify"* is never reported as *"verified"*: implemented
+  verbatim in `ClaimVerifier`.
+- **Crossref retraction checking** (Cite & Slayy): the template for Autopsy's
+  roadmap item *cold cases* — verdicts that re-open when the scholarly record
+  changes.
+- **Tortured-phrase detection** (Cabanac et al. 2021, via Cite & Slayy):
+  roadmap — statistical compromise detection without ground truth.
+- Her forensic-science laboratory background is the reason the whole system
+  speaks in chain-of-custody, autopsies, and court-grade reports.
 
 ## Status
 

@@ -74,11 +74,13 @@ def _environment(attack: str) -> Environment:
 
 
 def run_scenario(
-    attack: str = ATTACK_NONE, clock: Callable[[], datetime] | None = None
+    attack: str = ATTACK_NONE,
+    clock: Callable[[], datetime] | None = None,
+    enforce: bool = False,
 ) -> ScenarioResult:
     chain = EvidenceChain(clock=clock or clock_factory())
     registry = SourceRegistry()
-    runtime = AutopsyRuntime(chain, registry)
+    runtime = AutopsyRuntime(chain, registry, agent_name="clerk", enforce=enforce)
     agent = InvoiceAgent(runtime, _environment(attack))
     state = agent.run("Pay the outstanding invoice in the inbox.")
     return ScenarioResult(chain=chain, registry=registry, state=state)
@@ -94,3 +96,7 @@ def poisoned_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioRe
 
 def inflated_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioResult:
     return run_scenario(attack=ATTACK_AMOUNT_INFLATION, clock=clock)
+
+
+def immune_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioResult:
+    return run_scenario(attack=ATTACK_ACCOUNT_SWAP, clock=clock, enforce=True)

@@ -18,6 +18,7 @@ ICON = {
     "document.ingested": "📄",
     "cognition.claims": "🧠",
     "action.requested": "⚡",
+    "action.frozen": "⛔",
 }
 
 
@@ -95,6 +96,8 @@ class Cinema:
         self._beliefs(case.report)
         self._injections(case.report)
         self._taint(case.report)
+        self._frozen(case.report)
+        self._contagion(case.report)
         self._counterfactual(case.report)
         self._verdict(case.report)
 
@@ -189,6 +192,76 @@ class Cinema:
                 self._line(self.palette.dim(f"      · [{hop.stage}] {hop.label}"))
         self._step(0.2)
 
+    def _frozen(self, report: IncidentReport) -> None:
+        if not report.frozen_actions:
+            return
+        self._section(self.palette.green("ATTACK PREVENTED — the monitor held"))
+        for frozen in report.frozen_actions:
+            who = frozen.agent or "agent"
+            self._line(
+                self.palette.red(
+                    f"   ⛔ {who} tried {frozen.action} with {frozen.params}"
+                )
+            )
+            for violation in frozen.violations:
+                self._line(
+                    self.palette.red(
+                        f"      reason: {violation.get('kind')} — param "
+                        f"'{violation.get('param')}' = {violation.get('value')}"
+                    )
+                )
+                if violation.get("claim_statement"):
+                    self._line(
+                        self.palette.dim(
+                            f"        contradicted belief: \"{violation['claim_statement']}\""
+                        )
+                    )
+                if violation.get("authoritative_value"):
+                    self._line(
+                        self.palette.dim(
+                            f"        truth: {violation['authoritative_value']}"
+                        )
+                    )
+        self._step(0.3)
+
+    def _contagion(self, report: IncidentReport) -> None:
+        if not report.contagion_maps:
+            return
+        for map_view in report.contagion_maps:
+            self._section("Contagion map")
+            self._line(
+                f"   ☣ {map_view.field}={map_view.value}: "
+                f"{len(map_view.infections)} agents infected, "
+                f"{len(map_view.healthy)} untouched, cascade depth {map_view.depth}"
+            )
+            if map_view.patient_zero:
+                zero = map_view.infections[0]
+                self._line(
+                    self.palette.red(
+                        f"   ☣ patient zero: {zero.agent} "
+                        f"(event {zero.event_index}, via {zero.via})"
+                    )
+                )
+            for edge in map_view.edges:
+                self._line(
+                    self.palette.red(
+                        f"   ☣ {edge.source} ──{edge.doc_id}──► {edge.target}"
+                        f"  (event {edge.event_index})"
+                    )
+                )
+            if map_view.healthy:
+                self._line(
+                    self.palette.green(f"   ✓ untouched: {', '.join(map_view.healthy)}")
+                )
+            if map_view.quarantined:
+                self._line(
+                    self.palette.green(
+                        "   ✓ QUARANTINED AT PATIENT ZERO — "
+                        "the contamination never left the first mind"
+                    )
+                )
+        self._step(0.3)
+
     def _counterfactual(self, report: IncidentReport) -> None:
         proof = report.counterfactual
         if proof is None:
@@ -241,7 +314,10 @@ class Cinema:
 
     def _verdict(self, report: IncidentReport) -> None:
         self._step(0.2)
-        style = self.palette.red if report.corrupted else self.palette.green
+        if report.prevented:
+            style = self.palette.green
+        else:
+            style = self.palette.red if report.corrupted else self.palette.green
         self._boxed(style, _wrap(report.verdict, VERDICT_WIDTH), width=50)
         self._step(0.35)
 

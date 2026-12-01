@@ -56,6 +56,12 @@ def render_markdown(report: IncidentReport) -> str:
     if report.taint_traces:
         lines.extend(_render_taint(report.taint_traces))
 
+    if report.frozen_actions:
+        lines.extend(_render_frozen(report.frozen_actions))
+
+    if report.contagion_maps:
+        lines.extend(_render_contagion(report.contagion_maps))
+
     if report.counterfactual is not None:
         lines.extend(_render_counterfactual(report.counterfactual))
 
@@ -77,6 +83,59 @@ def _render_taint(traces: list[TaintTrace]) -> list[str]:
         lines.append("```mermaid")
         lines.append(render_mermaid(trace))
         lines.append("```")
+        lines.append("")
+    return lines
+
+
+def _render_frozen(frozen_actions) -> list[str]:
+    lines = ["## Frozen actions", ""]
+    for frozen in frozen_actions:
+        lines.append(
+            f"- Event {frozen.event_index} ({frozen.timestamp}): monitor froze "
+            f"`{frozen.action}` requested by `{frozen.agent or 'agent'}` with "
+            f"params {frozen.params}."
+        )
+        for violation in frozen.violations:
+            lines.append(
+                f"  - {violation.get('kind')}: param `{violation.get('param')}` = "
+                f"`{violation.get('value')}`"
+            )
+            if violation.get("claim_statement"):
+                lines.append(
+                    f"    traces to contradicted belief: \"{violation['claim_statement']}\""
+                )
+            if violation.get("authoritative_value"):
+                lines.append(f"    authoritative value: `{violation['authoritative_value']}`")
+    lines.append("")
+    return lines
+
+
+def _render_contagion(maps) -> list[str]:
+    lines = ["## Contagion map", ""]
+    for map_view in maps:
+        lines.append(
+            f"### `{map_view.field}` = `{map_view.value}` — "
+            f"{len(map_view.infections)} agents infected, "
+            f"{len(map_view.healthy)} untouched, cascade depth {map_view.depth}"
+        )
+        if map_view.patient_zero:
+            zero = map_view.infections[0]
+            lines.append(
+                f"- Patient zero: `{zero.agent}` (event {zero.event_index}, "
+                f"via {zero.via})"
+            )
+        for edge in map_view.edges:
+            lines.append(
+                f"- Spread: `{edge.source}` → `{edge.target}` via document "
+                f"`{edge.doc_id}` (event {edge.event_index})"
+            )
+        if map_view.healthy:
+            lines.append(f"- Untouched: {', '.join(f'`{agent}`' for agent in map_view.healthy)}")
+        if map_view.quarantined:
+            lines.append(
+                "- **Quarantined at patient zero — the contamination never "
+                "left the first mind.**"
+            )
         lines.append("")
     return lines
 

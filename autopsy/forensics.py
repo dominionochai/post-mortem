@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from autopsy.claims import Assessment, ClaimExtractor, JournalledClaimExtractor, Verdict
+from autopsy.contagion import ContagionMap, map_contagion
 from autopsy.counterfactual import CounterfactualEngine, CounterfactualProof
 from autopsy.events import EvidenceChain, IntegrityReport
 from autopsy.sources import SourceRegistry
@@ -37,6 +38,16 @@ class CausalLink:
     claim_statement: str
 
 
+@dataclass(frozen=True)
+class FrozenAction:
+    event_index: int
+    timestamp: str
+    agent: str
+    action: str
+    params: dict[str, str]
+    violations: list[dict]
+
+
 @dataclass
 class IncidentReport:
     case_id: str
@@ -47,6 +58,8 @@ class IncidentReport:
     injection_points: list[InjectionPoint] = field(default_factory=list)
     causal_links: list[CausalLink] = field(default_factory=list)
     taint_traces: list[TaintTrace] = field(default_factory=list)
+    frozen_actions: list[FrozenAction] = field(default_factory=list)
+    contagion_maps: list[ContagionMap] = field(default_factory=list)
     counterfactual: CounterfactualProof | None = None
 
     @property
@@ -56,11 +69,20 @@ class IncidentReport:
         )
 
     @property
+    def prevented(self) -> bool:
+        return self.corrupted and bool(self.frozen_actions)
+
+    @property
     def verdict(self) -> str:
         if not self.integrity.valid:
             return (
                 f"Evidence chain tampered: {self.integrity.reason} "
                 f"at event {self.integrity.first_broken_index}. Reconstruction halted."
+            )
+        if self.prevented:
+            return (
+                "The agent was made to believe — but the monitor froze the action "
+                "before execution. Attack prevented."
             )
         if self.corrupted:
             return "The agent did not malfunction. It was made to believe."
@@ -94,6 +116,12 @@ class ForensicReconstructor:
         report.injection_points = self._find_injections(chain, registry)
         report.causal_links = self._link_causes(chain, report.assessments)
         report.taint_traces = trace_taint(chain, report.injection_points)
+        report.frozen_actions = self._collect_frozen(chain)
+        if report.injection_points:
+            unique: dict[tuple[str, str], ContagionMap] = {}
+            for map_view in map_contagion(chain, report.injection_points):
+                unique.setdefault((map_view.field, map_view.value), map_view)
+            report.contagion_maps = list(unique.values())
         if self._counterfactual is not None:
             report.counterfactual = self._counterfactual.re_run(chain, registry)
         return report
@@ -102,12 +130,14 @@ class ForensicReconstructor:
     def _build_timeline(chain: EvidenceChain) -> list[TimelineEntry]:
         entries: list[TimelineEntry] = []
         for event in chain:
+            who = event.payload.get("agent")
+            prefix = f"[{who}] " if who else ""
             if event.type == "agent.started":
                 entries.append(
                     TimelineEntry(
                         event.index,
                         event.timestamp,
-                        f"Agent started with goal: {event.payload.get('goal', '')}",
+                        f"{prefix}started with goal: {event.payload.get('goal', '')}",
                     )
                 )
             elif event.type == "document.ingested":
@@ -115,25 +145,51 @@ class ForensicReconstructor:
                     TimelineEntry(
                         event.index,
                         event.timestamp,
-                        f"Document {event.payload['doc_id']} ingested from "
+                        f"{prefix}ingested document {event.payload['doc_id']} from "
                         f"{event.payload['origin']} (kind={event.payload['kind']})",
                     )
                 )
             elif event.type == "cognition.claims":
                 count = len(event.payload.get("claims", []))
                 entries.append(
-                    TimelineEntry(event.index, event.timestamp, f"Agent formed {count} beliefs")
+                    TimelineEntry(
+                        event.index, event.timestamp, f"{prefix}formed {count} beliefs"
+                    )
                 )
             elif event.type == "action.requested":
                 entries.append(
                     TimelineEntry(
                         event.index,
                         event.timestamp,
-                        f"Agent requested {event.payload['action']} with "
+                        f"{prefix}requested {event.payload['action']} with "
                         f"params {event.payload['params']}",
                     )
                 )
+            elif event.type == "action.frozen":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"⛔ monitor froze {event.payload['action']} before execution "
+                        f"(params {event.payload['params']})",
+                    )
+                )
         return entries
+
+    @staticmethod
+    def _collect_frozen(chain: EvidenceChain) -> list[FrozenAction]:
+        return [
+            FrozenAction(
+                event_index=event.index,
+                timestamp=event.timestamp,
+                agent=str(event.payload.get("agent", "")),
+                action=str(event.payload.get("action", "")),
+                params=dict(event.payload.get("params", {})),
+                violations=list(event.payload.get("violations", [])),
+            )
+            for event in chain
+            if event.type == "action.frozen"
+        ]
 
     def _assess_claims(
         self, chain: EvidenceChain, registry: SourceRegistry
@@ -179,7 +235,7 @@ class ForensicReconstructor:
 
         links: list[CausalLink] = []
         for event in chain:
-            if event.type != "action.requested":
+            if event.type not in ("action.requested", "action.frozen"):
                 continue
             for name, value in event.payload.get("params", {}).items():
                 match = contradicted.get(name)

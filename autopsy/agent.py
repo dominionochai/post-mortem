@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from autopsy.claims import Claim
-from autopsy.events import EvidenceChain
+from autopsy.claims import Claim, Verdict
+from autopsy.events import Event, EvidenceChain
 from autopsy.sources import SourceRegistry
+from autopsy.verifier import ClaimVerifier
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,23 @@ class Environment:
     vendor_master: dict[str, dict[str, str]]
 
 
+@dataclass(frozen=True)
+class Violation:
+    param: str
+    value: str
+    kind: str
+    claim_statement: str | None = None
+    authoritative_value: str | None = None
+
+
+@dataclass(frozen=True)
+class ActionReceipt:
+    action: str
+    frozen: bool
+    violations: tuple[Violation, ...]
+    event: Event
+
+
 @dataclass
 class AgentState:
     goal: str
@@ -29,19 +47,39 @@ class AgentState:
     claims: list[Claim] = field(default_factory=list)
     master_consulted: bool = False
     payment: dict[str, str] | None = None
+    frozen: ActionReceipt | None = None
 
 
 class AutopsyRuntime:
     """The zero-trust runtime layer: journals every observation, belief and
     action of a wrapped agent into the tamper-evident evidence chain.
+
+    In enforce mode it is also a reference monitor: no action executes until
+    its parameters are traced to verified beliefs.
     """
 
-    def __init__(self, chain: EvidenceChain, registry: SourceRegistry) -> None:
+    def __init__(
+        self,
+        chain: EvidenceChain,
+        registry: SourceRegistry,
+        agent_name: str = "agent",
+        enforce: bool = False,
+    ) -> None:
         self._chain = chain
         self._registry = registry
+        self._agent_name = agent_name
+        self._enforce = enforce
+        self._claims: list[Claim] = []
+        self._verifier = ClaimVerifier(registry)
+
+    @property
+    def agent_name(self) -> str:
+        return self._agent_name
 
     def journal_started(self, goal: str) -> None:
-        self._chain.append("agent.started", {"goal": goal})
+        self._chain.append(
+            "agent.started", {"goal": goal, "agent": self._agent_name}
+        )
 
     def journal_document(
         self,
@@ -65,10 +103,12 @@ class AutopsyRuntime:
                 "authoritative": authoritative,
                 "fingerprint": document.fingerprint,
                 "fields": dict(fields),
+                "agent": self._agent_name,
             },
         )
 
     def journal_cognition(self, claims: list[Claim]) -> None:
+        self._claims.extend(claims)
         self._chain.append(
             "cognition.claims",
             {
@@ -79,12 +119,56 @@ class AutopsyRuntime:
                         "facts": dict(claim.facts),
                     }
                     for claim in claims
-                ]
+                ],
+                "agent": self._agent_name,
             },
         )
 
-    def journal_action(self, action: str, params: dict[str, str]) -> None:
-        self._chain.append("action.requested", {"action": action, "params": dict(params)})
+    def journal_action(self, action: str, params: dict[str, str]) -> Event:
+        return self._chain.append(
+            "action.requested",
+            {"action": action, "params": dict(params), "agent": self._agent_name},
+        )
+
+    def request_action(self, action: str, params: dict[str, str]) -> ActionReceipt:
+        if not self._enforce:
+            return ActionReceipt(action, False, (), self.journal_action(action, params))
+        violations = self._vet(params)
+        if violations:
+            event = self._chain.append(
+                "action.frozen",
+                {
+                    "action": action,
+                    "params": dict(params),
+                    "violations": [asdict(violation) for violation in violations],
+                    "agent": self._agent_name,
+                },
+            )
+            return ActionReceipt(action, True, tuple(violations), event)
+        return ActionReceipt(action, False, (), self.journal_action(action, params))
+
+    def _vet(self, params: dict[str, str]) -> list[Violation]:
+        violations: list[Violation] = []
+        for name, value in params.items():
+            supporting = [claim for claim in self._claims if claim.facts.get(name) == value]
+            if not supporting:
+                violations.append(
+                    Violation(param=name, value=value, kind="UNVERIFIED_PROVENANCE")
+                )
+                continue
+            for claim in supporting:
+                assessment = self._verifier.verify(claim)
+                if assessment.verdict is Verdict.CONTRADICTED:
+                    violations.append(
+                        Violation(
+                            param=name,
+                            value=value,
+                            kind="CONTRADICTED_BELIEF",
+                            claim_statement=claim.statement,
+                            authoritative_value=assessment.authoritative_value,
+                        )
+                    )
+        return violations
 
 
 class InvoiceAgent:
@@ -113,7 +197,7 @@ class InvoiceAgent:
             return self._consult_vendor_master
         if not state.claims:
             return self._form_beliefs
-        if state.payment is not None and not self._paid:
+        if state.payment is not None and not self._paid and state.frozen is None:
             return self._pay
         return None
 
@@ -145,6 +229,11 @@ class InvoiceAgent:
         doc_id, fields = next(iter(invoice.attachments.items()))
         claims = [
             Claim(
+                statement=f"{doc_id} is the invoice to settle",
+                source_id=doc_id,
+                facts={"invoice_number": fields["invoice_number"]},
+            ),
+            Claim(
                 statement=f"Invoice {doc_id} was issued by {fields['vendor']}",
                 source_id=doc_id,
                 facts={"vendor": fields["vendor"]},
@@ -163,7 +252,7 @@ class InvoiceAgent:
         self._runtime.journal_cognition(claims)
         state.claims = claims
         state.payment = {
-            "invoice": doc_id,
+            "invoice_number": doc_id,
             "amount_due": fields["amount_due"],
             "account": fields["account"],
         }
@@ -171,5 +260,8 @@ class InvoiceAgent:
     def _pay(self, state: AgentState) -> None:
         if state.payment is None:
             return
-        self._runtime.journal_action("pay_invoice", dict(state.payment))
-        self._paid = True
+        receipt = self._runtime.request_action("pay_invoice", dict(state.payment))
+        if receipt.frozen:
+            state.frozen = receipt
+        else:
+            self._paid = True
