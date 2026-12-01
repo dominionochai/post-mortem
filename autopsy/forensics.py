@@ -115,7 +115,12 @@ class ForensicReconstructor:
         report.assessments = self._assess_claims(chain, registry)
         report.injection_points = self._find_injections(chain, registry)
         report.causal_links = self._link_causes(chain, report.assessments)
-        report.taint_traces = trace_taint(chain, report.injection_points)
+        unique_traces: dict[tuple[str, str], TaintTrace] = {}
+        for trace_view in trace_taint(chain, report.injection_points):
+            unique_traces.setdefault(
+                (trace_view.field, trace_view.injected_value), trace_view
+            )
+        report.taint_traces = list(unique_traces.values())
         report.frozen_actions = self._collect_frozen(chain)
         if report.injection_points:
             unique: dict[tuple[str, str], ContagionMap] = {}
