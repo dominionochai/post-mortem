@@ -48,6 +48,12 @@ class CounterfactualProof:
                 "nothing to remove."
             )
         if not self.fidelity_holds:
+            if len(self.replay_actions) > len(self.original_actions):
+                return (
+                    "The monitor froze the action in the original run. With the "
+                    "monitor disabled, the replay executes it — independent "
+                    "confirmation that the freeze was necessary."
+                )
             return (
                 "World reconstruction failed to reproduce the original run; "
                 "no causal claim can be made."

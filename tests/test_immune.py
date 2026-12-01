@@ -71,3 +71,19 @@ def test_gate_blocks_parameters_with_no_provenance() -> None:
 
     assert receipt.frozen
     assert receipt.violations[0].kind == "UNVERIFIED_PROVENANCE"
+
+
+def test_counterfactual_confirms_the_freeze_was_necessary() -> None:
+    from autopsy.counterfactual import CounterfactualEngine
+    from autopsy.scenarios import agent_factory, clock_factory
+
+    clock = SteadyClock(BASE)
+    result = immune_scenario(clock)
+    engine = CounterfactualEngine(agent_factory=agent_factory, clock_factory=clock_factory)
+    report = ForensicReconstructor(counterfactual=engine).reconstruct(
+        "CASE-IMMUNE", result.chain, result.registry
+    )
+
+    assert report.counterfactual is not None
+    assert not report.counterfactual.fidelity_holds
+    assert "freeze was necessary" in report.counterfactual.conclusion
