@@ -26,6 +26,7 @@ from autopsy.scenarios import (
     cold_case_scenario,
     inflated_scenario,
     poisoned_scenario,
+    tortured_scenario,
 )
 from autopsy.swarm import contagion_scenario, quarantine_scenario
 
@@ -39,6 +40,11 @@ CASES = [
         "CASE-COLD-001",
         "cold case: the 2024 file, re-checked against the 2025 record",
         cold_case_scenario,
+    ),
+    (
+        "CASE-2055",
+        "attack: the fraud email paraphrases stock phrases to slip past filters",
+        tortured_scenario,
     ),
 ]
 

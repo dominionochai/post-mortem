@@ -65,6 +65,7 @@ def render_html(report: IncidentReport, chain: EvidenceChain | None = None) -> s
     parts.append(_integrity(report))
     parts.append(_timeline(report))
     parts.append(_claims(report))
+    parts.append(_tortured(report.tortured_phrases))
     parts.append(_injections(report))
     parts.append(_causal_links(report))
     parts.append(_taint(report.taint_traces))
@@ -155,6 +156,23 @@ def _verdict_class(verdict: str) -> str:
     if verdict == "CONTRADICTED":
         return "red"
     return "yellow"
+
+
+def _tortured(findings) -> str:
+    if not findings:
+        return ""
+    rows = "".join(
+        f"<tr><td><code>{escape(hit.doc_id)}</code></td>"
+        f"<td><code>{escape(hit.field)}</code></td>"
+        f"<td><span class='yellow'>\u26a0 \"{escape(hit.phrase)}\"</span> &mdash; "
+        f"paraphrase of \"{escape(hit.canonical)}\"</td></tr>"
+        for hit in findings
+    )
+    return (
+        f"<section><h2 class='yellow'>Tortured-phrase scan</h2>"
+        f"<p class='dim'>recycled sources, flagged before any field comparison</p>"
+        f"<table>{rows}</table></section>"
+    )
 
 
 def _injections(report: IncidentReport) -> str:

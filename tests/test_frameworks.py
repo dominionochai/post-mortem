@@ -238,3 +238,67 @@ def test_parse_beliefs_rejects_non_json_and_malformed() -> None:
 def test_system_prompt_demands_stated_beliefs() -> None:
     assert "claims" in MONITOR_SYSTEM_PROMPT
     assert "frozen" in MONITOR_SYSTEM_PROMPT
+
+
+def test_mcp_manifest_maps_to_gated_toolspecs() -> None:
+    from autopsy.frameworks import from_mcp_manifest
+
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    def session(name: str, arguments: dict[str, str]) -> str:
+        calls.append((name, arguments))
+        return json.dumps({"ok": True, "via": name})
+
+    manifest = {
+        "tools": [
+            {"name": "send_payment", "inputSchema": {"type": "object"}},
+            {"name": "fetch_invoice"},
+        ]
+    }
+    specs = from_mcp_manifest(manifest, session)
+    assert set(specs) == {"send_payment", "fetch_invoice"}
+    assert specs["send_payment"].gated
+    assert specs["send_payment"].kind == "mcp:send_payment"
+    output = specs["send_payment"].body({"account": "1-2-3"})
+    assert json.loads(output)["via"] == "send_payment"
+    assert calls == [("send_payment", {"account": "1-2-3"})]
+
+
+def test_mcp_session_object_with_call_tool_is_supported() -> None:
+    from autopsy.frameworks import from_mcp_manifest
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, str]]] = []
+
+        def call_tool(self, name: str, arguments: dict[str, str]) -> str:
+            self.calls.append((name, arguments))
+            return "done"
+
+    session = FakeSession()
+    specs = from_mcp_manifest([{"name": "tool_a"}], session)
+    assert specs["tool_a"].body({"x": "1"}) == "done"
+    assert session.calls == [("tool_a", {"x": "1"})]
+
+
+def test_langchain_tools_map_to_ungated_observations() -> None:
+    from autopsy.frameworks import from_langchain_tools
+
+    class InvokeTool:
+        name = "search"
+
+        def invoke(self, params: dict[str, str]) -> str:
+            return f"results for {params['query']}"
+
+    class RunTool:
+        name = "calculator"
+
+        def run(self, params: dict[str, str]) -> str:
+            return "42"
+
+    specs = from_langchain_tools([InvokeTool(), RunTool()])
+    assert set(specs) == {"search", "calculator"}
+    assert not specs["search"].gated
+    assert specs["search"].kind == "langchain:search"
+    assert specs["search"].body({"query": "vendor"}) == "results for vendor"
+    assert specs["calculator"].body({}) == "42"

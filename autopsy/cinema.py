@@ -94,6 +94,7 @@ class Cinema:
         self._integrity(case.chain)
         self._timeline(case)
         self._beliefs(case.report)
+        self._tortured(case.report)
         self._injections(case.report)
         self._taint(case.report)
         self._frozen(case.report)
@@ -160,6 +161,23 @@ class Cinema:
                         f"   ·   truth: {assessment.authoritative_value}"
                     )
                 )
+        self._step(0.2)
+
+    def _tortured(self, report: IncidentReport) -> None:
+        if not report.tortured_phrases:
+            return
+        self._section("Tortured-phrase scan \u2014 statistical compromise detection")
+        for hit in report.tortured_phrases:
+            self._line(
+                self.palette.yellow(
+                    f"   \u26a0 {hit.doc_id} \u00b7 {hit.field}: \"{hit.phrase}\""
+                )
+            )
+            self._line(
+                self.palette.dim(
+                    f"        paraphrase of \"{hit.canonical}\" \u2014 recycled source"
+                )
+            )
         self._step(0.2)
 
     def _injections(self, report: IncidentReport) -> None:

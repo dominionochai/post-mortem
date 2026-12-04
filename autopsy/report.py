@@ -31,6 +31,16 @@ def render_markdown(report: IncidentReport) -> str:
             lines.append(f"- Authoritative value: `{assessment.authoritative_value}`")
         lines.append("")
 
+    if report.tortured_phrases:
+        lines.append("## Tortured-phrase scan")
+        lines.append("")
+        for hit in report.tortured_phrases:
+            lines.append(
+                f"- `⚠ {hit.doc_id}` field `{hit.field}`: \"{hit.phrase}\" "
+                f"— paraphrase of \"{hit.canonical}\". Recycled source; treat as untrusted."
+            )
+        lines.append("")
+
     if report.injection_points:
         lines.append("## Injection points")
         lines.append("")

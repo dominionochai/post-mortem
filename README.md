@@ -100,6 +100,23 @@ This is Cite & Slayy's retraction-checking discipline (Crossref) applied to
 agent cognition: a past verdict must survive the record's future, or be
 re-opened.
 
+## Tortured-phrase scan — compromise detection without ground truth
+
+Manipulated content is often *paraphrased* to slip past duplicate filters —
+and the paraphrases themselves are the fingerprint. `CASE-2055` shows the
+fraud email recycled through tortured phrasing; the scan (after Cabanac et
+al. 2021, via Cite & Slayy) flags the source before any field comparison
+happens:
+
+```
+⚠ INV-2043 · policy_excerpt: "counterfeit thinking"
+      paraphrase of "artificial intelligence" — recycled source
+```
+
+A hit is not a proof — it is a statistical flag that the source is recycled
+and should be treated as untrusted. The starter lexicon ships in
+`autopsy/torture.py` and is meant to be extended.
+
 ## Proof-carrying verdicts
 
 `--attest DIR` exports each case as a signed, self-contained verdict file: the
@@ -123,8 +140,11 @@ built-in fallback key is for demos only.
 `autopsy/frameworks.py` puts a genuine LLM tool loop under the same monitor.
 `MonitoredChatAgent` wraps any OpenAI-compatible chat callable: tool results
 are journalled as documents, the agent's stated beliefs as cognition events,
-and every gated tool call goes through the reference monitor. A manipulated
-model that tries to pay the poisoned account sees:
+and every gated tool call goes through the reference monitor. Helpers map
+**MCP manifests** (`from_mcp_manifest` — all MCP tools gated through the
+monitor) and **LangChain tools** (`from_langchain_tools`, duck-typed, no SDK
+import) onto the same runtime. A manipulated model that tries to pay the
+poisoned account sees:
 
 ```
 tool -> BLOCKED BY MONITOR: CONTRADICTED_BELIEF on account=7729-0031-8804
@@ -154,7 +174,7 @@ agent — and its enforce mode freezes the fraud mid-call.
 
 ## The recorded demo
 
-`demo.cast` is a 23-second asciinema recording of the full six-case
+`demo.cast` is an asciinema recording of the full seven-case
 investigation, colors and pacing included:
 
 ```bash
@@ -167,7 +187,7 @@ Record your own with `--record demo.cast`.
 
 ```bash
 pip install -e ".[dev]"
-python -m autopsy          # six cases: control, two attacks, swarm, quarantined swarm, cold case
+python -m autopsy          # seven cases: control, attacks, swarm, cold case, tortured phrases
 python -m autopsy --plain  # supervisor-facing markdown reports
 python -m autopsy --out reports/   # write the markdown reports to disk
 python -m autopsy --html reports/  # self-contained HTML dossiers + case index
@@ -179,7 +199,7 @@ pytest                     # test suite
 ruff check .               # lint
 ```
 
-The demo is now six cases: the cold case (`CASE-COLD-001`) closes the set.
+The demo is now seven cases; `CASE-2055` adds the statistical scan, the cold case (`CASE-COLD-001`) the temporal one.
 
 The cinematic mode plays the investigation: hash links verified one by one, the
 agent's life replayed, every belief stamped ✓/✗, the injection flashing, the
@@ -260,7 +280,7 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 ## Status
 
 Working forensic engine: live tamper mode, LLM extraction, HTML dossiers,
-cold-case reopening, signed attestations, and a monitor for real LLM tool
-loops — 111 tests, zero runtime dependencies. On the roadmap: tortured-phrase
-style compromise detection and adapters for full agent frameworks (MCP,
-LangChain).
+cold-case reopening, tortured-phrase scanning, signed attestations, and a
+monitor for real LLM tool loops (OpenAI-compatible, MCP, LangChain) —
+124 tests, zero runtime dependencies. Remaining roadmap: expanding the
+tortured-phrase lexicon and deeper framework integrations.

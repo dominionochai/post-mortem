@@ -183,6 +183,55 @@ def parse_beliefs(content: str) -> list[Claim]:
     return claims
 
 
+def from_mcp_manifest(manifest: dict[str, Any], session: Any) -> dict[str, ToolSpec]:
+    """Map MCP tool definitions to ToolSpecs backed by an MCP session.
+
+    `manifest` is either a list of tool definitions or an object with a
+    'tools' list, each with at least a 'name'. `session` is any object with
+    `call_tool(name, arguments)` or any callable `(name, arguments) -> str`
+    — no MCP SDK import required. All MCP tools are gated: they are
+    consequential side effects and go through the reference monitor.
+    """
+    definitions = manifest.get("tools", manifest) if isinstance(manifest, dict) else manifest
+    tools: dict[str, ToolSpec] = {}
+    for definition in definitions:
+        name = str(definition["name"])
+        tools[name] = ToolSpec(
+            body=lambda params, _name=name: _call_mcp(session, _name, params),
+            kind=f"mcp:{name}",
+        )
+    return tools
+
+
+def _call_mcp(session: Any, name: str, params: dict[str, str]) -> str:
+    if callable(session):
+        return str(session(name, params))
+    return str(session.call_tool(name, params))
+
+
+def from_langchain_tools(tools: Any) -> dict[str, ToolSpec]:
+    """Map LangChain BaseTool objects (duck-typed: `.name`, `.invoke` or
+    `.run`) to ToolSpecs. LangChain tools are treated as observations by
+    default: they execute and are journalled, unless wrapped with gated=True
+    semantics by the caller.
+    """
+    specs: dict[str, ToolSpec] = {}
+    for tool in tools:
+        name = str(tool.name)
+        specs[name] = ToolSpec(
+            body=lambda params, _tool=tool: _invoke_langchain(_tool, params),
+            kind=f"langchain:{name}",
+            gated=False,
+        )
+    return specs
+
+
+def _invoke_langchain(tool: Any, params: dict[str, str]) -> str:
+    if hasattr(tool, "invoke"):
+        return str(tool.invoke(params))
+    return str(tool.run(params))
+
+
 def _string_params(arguments: str) -> dict[str, str]:
     try:
         parsed = json.loads(arguments)

@@ -10,6 +10,7 @@ from autopsy.counterfactual import CounterfactualEngine, CounterfactualProof
 from autopsy.events import EvidenceChain, IntegrityReport
 from autopsy.sources import SourceRegistry
 from autopsy.taint import TaintTrace, trace_taint
+from autopsy.torture import TorturedPhrase, scan_tortured_phrases
 from autopsy.verifier import ClaimVerifier
 
 
@@ -64,6 +65,11 @@ class IncidentReport:
     contagion_maps: list[ContagionMap] = field(default_factory=list)
     counterfactual: CounterfactualProof | None = None
     reopening: ReopeningProof | None = None
+    tortured_phrases: list[TorturedPhrase] = field(default_factory=list)
+
+    @property
+    def statistically_flagged(self) -> bool:
+        return bool(self.tortured_phrases)
 
     @property
     def corrupted(self) -> bool:
@@ -120,6 +126,7 @@ class ForensicReconstructor:
         if not report.integrity.valid:
             return report
 
+        report.tortured_phrases = scan_tortured_phrases(chain)
         report.timeline = self._build_timeline(chain)
         report.assessments = self._assess_claims(chain, registry)
         report.injection_points = self._find_injections(chain, registry)
