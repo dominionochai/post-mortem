@@ -38,6 +38,49 @@ Five scenarios ship in the demo: a clean control run, a swapped bank account,
 an inflated amount, the open swarm, and the quarantined swarm — detection is
 attack-agnostic, not a hardcoded trick.
 
+## Live tamper mode — you be the attacker
+
+`--live` hands the knife to you: pick any field of the incoming document
+(`account`, `amount_due`, `vendor`, `invoice_number`), type any lie, and watch
+Autopsy — which has no idea what you are about to do — catch you in
+milliseconds. Then, on your word, the same attack is re-run with the Immune
+System switched on and you watch your own fraud get frozen:
+
+```bash
+python -m autopsy --live                    # interactive
+python -m autopsy --poison account=7729-0031-8804   # scripted
+```
+
+## The LLM-backed claim extractor
+
+`autopsy/llm.py` adds a drop-in `ClaimExtractor` that reads the *raw documents*
+from the evidence chain and asks an LLM to reconstruct the agent's beliefs —
+for incidents where the agent never journalled its own cognition. The model is
+treated as untrusted testimony: claims citing documents that were never
+ingested are rejected, malformed output is dropped, and on any failure the
+extractor either falls back to the journalled record or fails loudly. The HTTP
+client speaks the OpenAI-compatible chat protocol on the standard library
+alone — Autopsy still has zero runtime dependencies.
+
+```bash
+export AUTOPSY_LLM_BASE_URL=https://api.example.com/v1
+export AUTOPSY_LLM_MODEL=forensics-1
+python -m autopsy --llm
+```
+
+## HTML incident reports
+
+`--html DIR` renders every case as a self-contained dark-themed HTML dossier:
+integrity badge, timeline, verdict-colored claim provenance, the injection,
+mermaid contamination graphs, the frozen action, the contagion map, the
+counterfactual two-worlds side by side, and the verdict banner — plus an
+`index.html` dashboard for the whole case load. Human-readable evidence for
+people who will never open a terminal.
+
+```bash
+python -m autopsy --html reports/
+```
+
 ## Quickstart
 
 ```bash
@@ -45,6 +88,8 @@ pip install -e ".[dev]"
 python -m autopsy          # five cases: control, two attacks, swarm, quarantined swarm
 python -m autopsy --plain  # supervisor-facing markdown reports
 python -m autopsy --out reports/   # write the markdown reports to disk
+python -m autopsy --html reports/  # self-contained HTML dossiers + case index
+python -m autopsy --live   # you poison a field, Autopsy catches you
 pytest                     # test suite
 ruff check .               # lint
 ```
@@ -127,6 +172,8 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 
 ## Status
 
-MVP. The agent is deterministic by design so the forensics are provable; the next
-step is swapping the journalled claim extractor for an LLM-backed one and wrapping
-a real agent framework (MCP, LangChain, OpenAI SDK) with the same runtime.
+Working forensic engine with a live demo, an LLM extraction path, and HTML
+reporting. On the roadmap: *cold cases* (re-verify past incidents when the
+authoritative record changes), tortured-phrase style compromise detection, and
+wrapping a real agent framework (MCP, LangChain, OpenAI SDK) with the same
+runtime.
