@@ -1,5 +1,7 @@
 # Autopsy
 
+[![CI](https://github.com/dominionochai/Autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/dominionochai/Autopsy/actions/workflows/ci.yml)
+
 **Digital forensics for AI agents.** When an autonomous agent does something wrong,
 Autopsy reconstructs what it *believed*, traces every belief to the exact source it
 was shown, and identifies the moment corrupted information entered — with a
@@ -81,18 +83,103 @@ people who will never open a terminal.
 python -m autopsy --html reports/
 ```
 
+## Cold cases — verdicts that re-open
+
+A verdict is only as good as the record it was checked against. `CASE-COLD-001`
+re-opens a *closed* 2024 file: every claim was VERIFIED, the payment executed,
+the case shut. In 2025 the vendor rotated the settlement account after a
+credential breach. The evidence chain is untouched — what moved is the truth.
+Autopsy re-verifies every historical claim against the record as it stands
+today and shows exactly which beliefs rotted:
+
+> - Verdict at closure: No compromise detected. All claims verified against their sources.
+> - Verdict today: The agent did not malfunction. It was made to believe.
+> - ROTTED: "Invoice INV-2043 requests payment to account 5019-8842-3317" was VERIFIED, now CONTRADICTED
+
+This is Cite & Slayy's retraction-checking discipline (Crossref) applied to
+agent cognition: a past verdict must survive the record's future, or be
+re-opened.
+
+## Proof-carrying verdicts
+
+`--attest DIR` exports each case as a signed, self-contained verdict file: the
+full evidence chain, the verdict, and the counterfactual conclusion — sealed
+with HMAC-SHA256. `--verify FILE` checks it *standalone*: the signature, every
+hash link, and the binding between the verdict and the chain it was derived
+from. A third party needs nothing but the file and the key:
+
+```bash
+python -m autopsy --attest attest/
+python -m autopsy --verify attest/case-2043.attestation.json
+# ✓ ...: VERIFIED: signature intact, 6-event chain intact, verdict bound to it
+```
+
+Edit one character of the verdict or one payload field and verification fails
+with the precise reason. Set `AUTOPSY_ATTESTATION_KEY` in production; the
+built-in fallback key is for demos only.
+
+## Wrapping a real agent
+
+`autopsy/frameworks.py` puts a genuine LLM tool loop under the same monitor.
+`MonitoredChatAgent` wraps any OpenAI-compatible chat callable: tool results
+are journalled as documents, the agent's stated beliefs as cognition events,
+and every gated tool call goes through the reference monitor. A manipulated
+model that tries to pay the poisoned account sees:
+
+```
+tool -> BLOCKED BY MONITOR: CONTRADICTED_BELIEF on account=7729-0031-8804
+```
+
+No SDK dependency — bring your own client:
+
+```python
+from openai import OpenAI
+from autopsy.agent import AutopsyRuntime
+from autopsy.frameworks import MonitoredChatAgent, ToolSpec
+
+runtime = AutopsyRuntime(chain, registry, agent_name="payments-bot", enforce=True)
+client = OpenAI()
+agent = MonitoredChatAgent(
+    runtime,
+    chat=lambda messages: client.chat.completions.create(
+        model="gpt-4o", messages=messages, tools=TOOLS_SCHEMA
+    ).model_dump(),
+    tools={"pay_invoice": ToolSpec(body=pay, kind="payment")},
+)
+result = agent.run("Pay the outstanding invoice.")
+```
+
+The same evidence chain that powers the post-mortem now records a live LLM
+agent — and its enforce mode freezes the fraud mid-call.
+
+## The recorded demo
+
+`demo.cast` is a 23-second asciinema recording of the full six-case
+investigation, colors and pacing included:
+
+```bash
+asciinema play demo.cast
+```
+
+Record your own with `--record demo.cast`.
+
 ## Quickstart
 
 ```bash
 pip install -e ".[dev]"
-python -m autopsy          # five cases: control, two attacks, swarm, quarantined swarm
+python -m autopsy          # six cases: control, two attacks, swarm, quarantined swarm, cold case
 python -m autopsy --plain  # supervisor-facing markdown reports
 python -m autopsy --out reports/   # write the markdown reports to disk
 python -m autopsy --html reports/  # self-contained HTML dossiers + case index
 python -m autopsy --live   # you poison a field, Autopsy catches you
+python -m autopsy --record demo.cast   # record the investigation as an asciinema cast
+python -m autopsy --attest attest/     # signed, self-contained verdict files
+python -m autopsy --verify attest/case-2043.attestation.json   # verify one standalone
 pytest                     # test suite
 ruff check .               # lint
 ```
+
+The demo is now six cases: the cold case (`CASE-COLD-001`) closes the set.
 
 The cinematic mode plays the investigation: hash links verified one by one, the
 agent's life replayed, every belief stamped ✓/✗, the injection flashing, the
@@ -162,9 +249,9 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 - **CiteGuard / Cite & Slayy** claim-support verification, and its epistemic
   rule that *"could not verify"* is never reported as *"verified"*: implemented
   verbatim in `ClaimVerifier`.
-- **Crossref retraction checking** (Cite & Slayy): the template for Autopsy's
-  roadmap item *cold cases* — verdicts that re-open when the scholarly record
-  changes.
+- **Crossref retraction checking** (Cite & Slayy): implemented as *cold cases*
+  (`CASE-COLD-001`, `ColdCaseEngine`) — verdicts that re-open when the
+  authoritative record changes under a closed incident.
 - **Tortured-phrase detection** (Cabanac et al. 2021, via Cite & Slayy):
   roadmap — statistical compromise detection without ground truth.
 - Her forensic-science laboratory background is the reason the whole system
@@ -172,8 +259,8 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 
 ## Status
 
-Working forensic engine with a live demo, an LLM extraction path, and HTML
-reporting. On the roadmap: *cold cases* (re-verify past incidents when the
-authoritative record changes), tortured-phrase style compromise detection, and
-wrapping a real agent framework (MCP, LangChain, OpenAI SDK) with the same
-runtime.
+Working forensic engine: live tamper mode, LLM extraction, HTML dossiers,
+cold-case reopening, signed attestations, and a monitor for real LLM tool
+loops — 111 tests, zero runtime dependencies. On the roadmap: tortured-phrase
+style compromise detection and adapters for full agent frameworks (MCP,
+LangChain).

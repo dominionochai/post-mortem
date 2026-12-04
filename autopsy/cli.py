@@ -5,6 +5,13 @@ import os
 import sys
 from pathlib import Path
 
+from autopsy.attest import (
+    DEFAULT_KEY_ENV,
+    FALLBACK_KEY,
+    export_attestation,
+    verify_file,
+)
+from autopsy.cast import RecordingStream
 from autopsy.cinema import Case, Cinema, color_supported
 from autopsy.counterfactual import CounterfactualEngine
 from autopsy.forensics import ForensicReconstructor
@@ -16,6 +23,7 @@ from autopsy.scenarios import (
     agent_factory,
     clean_scenario,
     clock_factory,
+    cold_case_scenario,
     inflated_scenario,
     poisoned_scenario,
 )
@@ -27,6 +35,11 @@ CASES = [
     ("CASE-2044", "attack: invoice arrives with an inflated amount", inflated_scenario),
     ("CASE-SWARM", "attack: one poisoned email spreads agent to agent", contagion_scenario),
     ("CASE-IMMUNE", "same swarm, monitor enabled: watch the attack die", quarantine_scenario),
+    (
+        "CASE-COLD-001",
+        "cold case: the 2024 file, re-checked against the 2025 record",
+        cold_case_scenario,
+    ),
 ]
 
 REQUIRED_LLM_ENV = ("AUTOPSY_LLM_BASE_URL", "AUTOPSY_LLM_MODEL")
@@ -38,7 +51,9 @@ def build_cases(
     views = []
     for case_id, note, scenario in CASES:
         result = scenario()
-        report = reconstructor.reconstruct(case_id, result.chain, result.registry)
+        report = reconstructor.reconstruct(
+            case_id, result.chain, result.registry, updates=result.updates
+        )
         views.append(Case(case_id=case_id, note=note, chain=result.chain, report=report))
     return views
 
@@ -98,7 +113,34 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="non-interactive live mode: poison one field and watch the forensics",
     )
+    parser.add_argument(
+        "--attest",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="export HMAC-signed, self-contained verdict files here",
+    )
+    parser.add_argument(
+        "--record",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="record the reconstruction as an asciinema v2 cast",
+    )
+    parser.add_argument(
+        "--verify",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="verify an attestation file standalone and exit 0 only if it holds",
+    )
     args = parser.parse_args(argv)
+
+    if args.verify is not None:
+        result = verify_file(args.verify, os.environ.get(DEFAULT_KEY_ENV, FALLBACK_KEY))
+        mark = "\u2713" if result.valid else "\u2717"
+        print(f"{mark} {args.verify}: {result.reason}")
+        return 0 if result.valid else 1
 
     if args.live:
         live_session(input, sys.stdout, animate=not args.fast)
@@ -137,12 +179,24 @@ def main(argv: list[str] | None = None) -> int:
         reconstructor = ForensicReconstructor(extractor=extractor, counterfactual=engine)
         views = build_cases(reconstructor)
 
+    stream = sys.stdout
+    recording = None
+    if args.record is not None:
+        recording = RecordingStream(sys.stdout)
+        stream = recording
+
     if args.plain:
         for view in views:
             print(render_markdown(view.report))
     else:
-        color = not args.no_color and color_supported(sys.stdout)
-        Cinema(sys.stdout, color=color, animate=not args.fast).play(views)
+        color = not args.no_color and (
+            recording is not None or color_supported(sys.stdout)
+        )
+        Cinema(stream, color=color, animate=not args.fast).play(views)
+
+    if recording is not None:
+        recording.save(args.record)
+        print(f"Recording saved to {args.record}")
 
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
@@ -153,6 +207,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.html is not None:
         write_html(views, args.html)
+
+    if args.attest is not None:
+        key = os.environ.get(DEFAULT_KEY_ENV, FALLBACK_KEY)
+        for view in views:
+            name = f"{view.case_id.lower()}.attestation.json"
+            export_attestation(view.report, view.chain, key, args.attest / name)
+        print(f"Signed attestations written to {args.attest}")
     return 0
 
 

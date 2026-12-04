@@ -71,6 +71,7 @@ def render_html(report: IncidentReport, chain: EvidenceChain | None = None) -> s
     parts.append(_frozen(report.frozen_actions))
     parts.append(_contagion(report.contagion_maps))
     parts.append(_counterfactual(report.counterfactual))
+    parts.append(_reopening(report.reopening))
     parts.append(_verdict(report))
     return _page(report.case_id, "".join(parts))
 
@@ -319,6 +320,41 @@ def _two_worlds(proof: CounterfactualProof) -> str:
         f"<table>{''.join(left_rows)}</table></div>"
         "<div class='world'><h3>INJECTION REMOVED</h3>"
         f"<table>{''.join(right_rows)}</table></div></div>"
+    )
+
+
+def _reopening(proof) -> str:
+    if proof is None:
+        return ""
+    updates = "".join(
+        f"<li>record change ({escape(update.effective)}): "
+        f"<code>{escape(update.doc_id)}.{escape(update.field)}</code> &rarr; "
+        f"<code>{escape(update.new_value)}</code> &mdash; {escape(update.reason)}</li>"
+        for update in proof.updates
+    )
+    rotated_rows = "".join(
+        f"<tr><td class='red'>ROTTED</td><td>&ldquo;{escape(claim.statement)}&rdquo; "
+        f"was {escape(claim.original.value)}, now {escape(claim.current.value)}"
+        + (
+            f"<br><span class='green'>authoritative today: "
+            f"{escape(str(claim.current_authoritative))}</span>"
+            if claim.current_authoritative
+            else ""
+        )
+        + "</td></tr>"
+        for claim in proof.rotated
+    )
+    body = f"<ul>{updates}</ul>"
+    body += (
+        f"<p>verdict at closure: {escape(proof.original_verdict)}<br>"
+        f"verdict today: {escape(proof.current_verdict)}</p>"
+    )
+    if rotated_rows:
+        body += f"<table>{rotated_rows}</table>"
+    body += f"<p>{escape(proof.conclusion)}</p>"
+    header_style = "red" if proof.reopened else "green"
+    return (
+        f"<section><h2 class='{header_style}'>Cold case review</h2>{body}</section>"
     )
 
 

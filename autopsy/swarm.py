@@ -47,6 +47,7 @@ class AgentBrief:
 class SwarmResult:
     chain: EvidenceChain
     registry: SourceRegistry
+    updates: tuple = ()
 
 
 def _invoice_fields(account: str) -> dict[str, str]:

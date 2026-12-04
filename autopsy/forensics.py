@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from autopsy.claims import Assessment, ClaimExtractor, JournalledClaimExtractor, Verdict
+from autopsy.coldcases import ColdCaseEngine, RecordUpdate, ReopeningProof
 from autopsy.contagion import ContagionMap, map_contagion
 from autopsy.counterfactual import CounterfactualEngine, CounterfactualProof
 from autopsy.events import EvidenceChain, IntegrityReport
@@ -61,6 +63,7 @@ class IncidentReport:
     frozen_actions: list[FrozenAction] = field(default_factory=list)
     contagion_maps: list[ContagionMap] = field(default_factory=list)
     counterfactual: CounterfactualProof | None = None
+    reopening: ReopeningProof | None = None
 
     @property
     def corrupted(self) -> bool:
@@ -86,6 +89,8 @@ class IncidentReport:
             )
         if self.corrupted:
             return "The agent did not malfunction. It was made to believe."
+        if self.reopening is not None and self.reopening.reopened:
+            return f"Verdict reopened: {self.reopening.conclusion}"
         return "No compromise detected. All claims verified against their sources."
 
 
@@ -103,7 +108,11 @@ class ForensicReconstructor:
         self._counterfactual = counterfactual
 
     def reconstruct(
-        self, case_id: str, chain: EvidenceChain, registry: SourceRegistry
+        self,
+        case_id: str,
+        chain: EvidenceChain,
+        registry: SourceRegistry,
+        updates: Sequence[RecordUpdate] | None = None,
     ) -> IncidentReport:
         report = IncidentReport(
             case_id=case_id, events=len(chain), integrity=chain.integrity()
@@ -129,6 +138,10 @@ class ForensicReconstructor:
             report.contagion_maps = list(unique.values())
         if self._counterfactual is not None:
             report.counterfactual = self._counterfactual.re_run(chain, registry)
+        if updates:
+            report.reopening = ColdCaseEngine(self._extractor).reopen(
+                chain, registry, updates
+            )
         return report
 
     @staticmethod

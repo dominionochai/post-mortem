@@ -65,6 +65,9 @@ def render_markdown(report: IncidentReport) -> str:
     if report.counterfactual is not None:
         lines.extend(_render_counterfactual(report.counterfactual))
 
+    if report.reopening is not None:
+        lines.extend(_render_reopening(report.reopening))
+
     lines.append("## Verdict")
     lines.append("")
     lines.append(f"**{report.verdict}**")
@@ -137,6 +140,28 @@ def _render_contagion(maps) -> list[str]:
                 "left the first mind.**"
             )
         lines.append("")
+    return lines
+
+
+def _render_reopening(proof) -> list[str]:
+    lines = ["## Cold case review", ""]
+    for update in proof.updates:
+        lines.append(
+            f"- Record change ({update.effective}): `{update.doc_id}.{update.field}` "
+            f"→ `{update.new_value}` — {update.reason}"
+        )
+    lines.append(f"- Verdict at closure: {proof.original_verdict}")
+    lines.append(f"- Verdict today: {proof.current_verdict}")
+    for claim in proof.rotated:
+        lines.append(
+            f"- ROTTED: \"{claim.statement}\" was {claim.original.value}, "
+            f"now {claim.current.value}"
+        )
+        if claim.current_authoritative is not None:
+            lines.append(f"  - authoritative value today: `{claim.current_authoritative}`")
+    lines.append("")
+    lines.append(f"**{proof.conclusion}**")
+    lines.append("")
     return lines
 
 

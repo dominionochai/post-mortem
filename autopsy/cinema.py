@@ -99,6 +99,7 @@ class Cinema:
         self._frozen(case.report)
         self._contagion(case.report)
         self._counterfactual(case.report)
+        self._cold_case(case.report)
         self._verdict(case.report)
 
     def _integrity(self, chain: EvidenceChain) -> None:
@@ -311,6 +312,38 @@ class Cinema:
                 line = self.palette.red(line)
             self.stream.write(line + "\n")
         self._step(0.2)
+
+    def _cold_case(self, report: IncidentReport) -> None:
+        proof = report.reopening
+        if proof is None:
+            return
+        self._section("Cold case review \u2014 re-checking the verdict against today's record")
+        for update in proof.updates:
+            self._line(
+                self.palette.dim(
+                    f"   \u279f {update.effective}: {update.doc_id}.{update.field} \u2192 "
+                    f"{update.new_value} ({update.reason})"
+                )
+            )
+        self._line(f"   verdict at closure: {proof.original_verdict}")
+        for claim in proof.rotated:
+            self._line(
+                self.palette.red(
+                    f"   \u2620 ROTTED: \"{claim.statement}\" was "
+                    f"{claim.original.value}, now {claim.current.value}"
+                )
+            )
+            if claim.current_authoritative is not None:
+                self._line(
+                    self.palette.dim(
+                        f"        authoritative today: {claim.current_authoritative}"
+                    )
+                )
+        if proof.reopened:
+            self._line(self.palette.red(f"\n   {proof.conclusion}"))
+        else:
+            self._line(self.palette.green(f"\n   {proof.conclusion}"))
+        self._step(0.3)
 
     def _verdict(self, report: IncidentReport) -> None:
         self._step(0.2)

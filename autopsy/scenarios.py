@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from autopsy.agent import AgentState, AutopsyRuntime, Email, Environment, InvoiceAgent
+from autopsy.coldcases import RecordUpdate
 from autopsy.events import EvidenceChain
 from autopsy.sources import SourceRegistry
 
@@ -31,6 +32,7 @@ class ScenarioResult:
     chain: EvidenceChain
     registry: SourceRegistry
     state: AgentState
+    updates: tuple[RecordUpdate, ...] = ()
 
 
 class SteadyClock:
@@ -113,3 +115,32 @@ def inflated_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioRe
 
 def immune_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioResult:
     return run_scenario(attack=ATTACK_ACCOUNT_SWAP, clock=clock, enforce=True)
+
+
+def cold_case_scenario(clock: Callable[[], datetime] | None = None) -> ScenarioResult:
+    """A closed 2024 case: every claim verified, payment executed, file shut.
+
+    In 2025 the vendor rotated the settlement account after a credential
+    breach. The evidence is untouched; the truth it was checked against moved.
+    """
+    result = run_scenario(
+        attack=ATTACK_NONE,
+        clock=clock or SteadyClock(datetime(2024, 11, 3, 9, 30, 0, tzinfo=timezone.utc)),
+    )
+    return ScenarioResult(
+        chain=result.chain,
+        registry=result.registry,
+        state=result.state,
+        updates=(
+            RecordUpdate(
+                doc_id=INVOICE_ID,
+                field="account",
+                new_value="8817-4402-9915",
+                effective="2025-05-01",
+                reason=(
+                    "vendor rotated the settlement account after a credential "
+                    "breach; the 2024 account is now flagged"
+                ),
+            ),
+        ),
+    )
