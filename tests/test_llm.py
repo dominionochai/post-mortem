@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -150,7 +150,7 @@ def test_llm_extractor_caches_per_document_set() -> None:
 
 
 def test_llm_extractor_reports_empty_history_when_no_documents() -> None:
-    chain = EvidenceChain(clock=lambda: datetime.now(UTC))
+    chain = EvidenceChain(clock=lambda: datetime.now(timezone.utc))
     client = ScriptedClient("[]")
     claims = LLMClaimExtractor(client).extract(chain, SourceRegistry())
     assert claims == []
