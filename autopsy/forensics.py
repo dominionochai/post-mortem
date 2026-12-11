@@ -176,6 +176,15 @@ class ForensicReconstructor:
                         f"{event.payload['origin']} (kind={event.payload['kind']})",
                     )
                 )
+            elif event.type == "document.cached":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"{prefix}reused cached authoritative copy of "
+                        f"{event.payload['doc_id']} (no re-read)",
+                    )
+                )
             elif event.type == "cognition.claims":
                 count = len(event.payload.get("claims", []))
                 entries.append(

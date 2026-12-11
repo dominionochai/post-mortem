@@ -313,6 +313,6 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 Working forensic engine: live tamper mode, LLM extraction, HTML dossiers,
 cold-case reopening, tortured-phrase scanning, signed attestations, Sentry
 agent tracing, and a monitor for real LLM tool loops (OpenAI-compatible,
-MCP, LangChain) — 137 tests, zero hard runtime dependencies (Sentry is an
+MCP, LangChain) — 139 tests, zero hard runtime dependencies (Sentry is an
 opt-in extra). Remaining roadmap: expanding the tortured-phrase lexicon and
 deeper framework integrations.

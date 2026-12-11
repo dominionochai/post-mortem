@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from autopsy.claims import Claim, Verdict
-from autopsy.events import Event, EvidenceChain
+from autopsy.events import Event, EvidenceChain, digest
 from autopsy.sources import SourceRegistry
 from autopsy.verifier import ClaimVerifier
 
@@ -94,6 +94,17 @@ class AutopsyRuntime:
         context: dict[str, str] | None = None,
         authoritative: bool = False,
     ) -> None:
+        if authoritative and self._authoritative_cached(doc_id, fields):
+            self._chain.append(
+                "document.cached",
+                {
+                    "doc_id": doc_id,
+                    "kind": kind,
+                    "origin": origin,
+                    "agent": self._agent_name,
+                },
+            )
+            return
         document = self._registry.register(
             doc_id, kind=kind, fields=fields, origin=origin, authoritative=authoritative
         )
@@ -109,6 +120,16 @@ class AutopsyRuntime:
                 "fields": dict(fields),
                 "agent": self._agent_name,
             },
+        )
+
+    def _authoritative_cached(self, doc_id: str, fields: dict[str, str]) -> bool:
+        fingerprint = digest({"doc_id": doc_id, "fields": fields})
+        return any(
+            event.type == "document.ingested"
+            and event.payload.get("authoritative")
+            and event.payload.get("doc_id") == doc_id
+            and event.payload.get("fingerprint") == fingerprint
+            for event in self._chain
         )
 
     def journal_cognition(self, claims: list[Claim]) -> None:
