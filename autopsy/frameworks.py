@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from autopsy import telemetry
 from autopsy.agent import ActionReceipt, AutopsyRuntime
 from autopsy.claims import Claim
 
@@ -83,7 +84,30 @@ class MonitoredChatAgent:
         self._tools = tools or {}
         self._max_steps = max_steps
 
-    def run(self, goal: str) -> MonitoredAgentResult:
+    def run(
+        self,
+        goal: str,
+        case_id: str | None = None,
+        scenario: str = "monitored chat agent",
+        world: str = "observed",
+    ) -> MonitoredAgentResult:
+        case = case_id or f"{self._runtime.agent_name}-run"
+        with telemetry.start_case(
+            case, scenario=scenario, world=world, agent_name=self._runtime.agent_name
+        ):
+            telemetry.instrument_journal(self._runtime.chain)
+            result = self._execute(goal)
+            verdict_text = (
+                "action frozen"
+                if result.frozen
+                else ("completed" if result.completed else "incomplete")
+            )
+            telemetry.verdict(
+                case, verdict_text, self._runtime.chain[-1].hash
+            ).finish()
+            return result
+
+    def _execute(self, goal: str) -> MonitoredAgentResult:
         result = MonitoredAgentResult(goal=goal)
         self._runtime.journal_started(goal)
         messages: Messages = [

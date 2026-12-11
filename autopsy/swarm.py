@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from autopsy import telemetry
 from autopsy.agent import AutopsyRuntime
 from autopsy.claims import Claim
 from autopsy.events import EvidenceChain
@@ -208,6 +209,7 @@ def run_swarm(
         clock=clock or SteadyClock(datetime(2026, 2, 1, 14, 0, 0, tzinfo=timezone.utc))
     )
     registry = SourceRegistry()
+    telemetry.instrument_journal(chain)
     baton_alive: dict[str, bool] = {}
     for brief in _briefs():
         deliveries = tuple(
@@ -223,10 +225,12 @@ def run_swarm(
             action=brief.action,
             fixed_params=brief.fixed_params,
         )
-        baton_alive[brief.name] = RelayAgent(
+        agent = RelayAgent(
             AutopsyRuntime(chain, registry, agent_name=brief.name, enforce=enforce),
             operative,
-        ).run("Settle the incoming invoice.")
+        )
+        with telemetry.start_agent(brief.name):
+            baton_alive[brief.name] = agent.run("Settle the incoming invoice.")
     return SwarmResult(chain=chain, registry=registry)
 
 

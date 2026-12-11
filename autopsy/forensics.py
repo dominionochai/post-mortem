@@ -144,7 +144,9 @@ class ForensicReconstructor:
                 unique.setdefault((map_view.field, map_view.value), map_view)
             report.contagion_maps = list(unique.values())
         if self._counterfactual is not None:
-            report.counterfactual = self._counterfactual.re_run(chain, registry)
+            report.counterfactual = self._counterfactual.re_run(
+                chain, registry, case_id=case_id
+            )
         if updates:
             report.reopening = ColdCaseEngine(self._extractor).reopen(
                 chain, registry, updates
@@ -172,6 +174,15 @@ class ForensicReconstructor:
                         event.timestamp,
                         f"{prefix}ingested document {event.payload['doc_id']} from "
                         f"{event.payload['origin']} (kind={event.payload['kind']})",
+                    )
+                )
+            elif event.type == "document.cached":
+                entries.append(
+                    TimelineEntry(
+                        event.index,
+                        event.timestamp,
+                        f"{prefix}reused cached authoritative copy of "
+                        f"{event.payload['doc_id']} (no re-read)",
                     )
                 )
             elif event.type == "cognition.claims":

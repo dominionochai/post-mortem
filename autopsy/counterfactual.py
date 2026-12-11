@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from autopsy import telemetry
 from autopsy.agent import AutopsyRuntime, Email, Environment
 from autopsy.events import EvidenceChain
 from autopsy.sources import SourceRegistry
@@ -148,13 +149,19 @@ class CounterfactualEngine:
         self._agent_factory = agent_factory
         self._clock_factory = clock_factory
 
-    def re_run(self, chain: EvidenceChain, registry: SourceRegistry) -> CounterfactualProof:
+    def re_run(
+        self, chain: EvidenceChain, registry: SourceRegistry, case_id: str | None = None
+    ) -> CounterfactualProof:
         original_actions = action_params(chain)
         replay_world = reconstruct_world(chain)
         goal = journalled_goal(chain)
-        replay_actions = self._execute(replay_world, goal)
+        replay_actions = self._execute(
+            replay_world, goal, case_id=case_id, world="poisoned"
+        )
         purified_world = self._purify(replay_world, registry)
-        purified_actions = self._execute(purified_world, goal)
+        purified_actions = self._execute(
+            purified_world, goal, case_id=case_id, world="rebuilt"
+        )
         return CounterfactualProof(
             fidelity_holds=replay_actions == original_actions,
             edits=self._collect_edits(chain, registry),
@@ -164,12 +171,22 @@ class CounterfactualEngine:
             divergent_params=divergent_params(original_actions, purified_actions),
         )
 
-    def _execute(self, world: Environment, goal: str) -> list[dict[str, str]]:
-        chain = EvidenceChain(clock=self._clock_factory())
-        registry = SourceRegistry()
-        runtime = AutopsyRuntime(chain, registry)
-        self._agent_factory(runtime, world).run(goal)
-        return action_params(chain)
+    def _execute(
+        self,
+        environment: Environment,
+        goal: str,
+        case_id: str | None = None,
+        world: str = "poisoned",
+    ) -> list[dict[str, str]]:
+        with telemetry.start_replay(
+            case_id or telemetry.current_case() or "replay", world
+        ):
+            chain = EvidenceChain(clock=self._clock_factory())
+            registry = SourceRegistry()
+            runtime = AutopsyRuntime(chain, registry)
+            telemetry.instrument_journal(chain)
+            self._agent_factory(runtime, environment).run(goal)
+            return action_params(chain)
 
     def _collect_edits(self, chain: EvidenceChain, registry: SourceRegistry) -> list[FieldEdit]:
         edits: list[FieldEdit] = []

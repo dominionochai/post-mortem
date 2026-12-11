@@ -45,6 +45,7 @@ class HttpChatClient:
     api_key: str = ""
     timeout: float = 30.0
     urlopen: Urlopen = urllib.request.urlopen
+    last_usage: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
     def complete(self, system: str, user: str) -> str:
         request = self._request(system, user)
@@ -53,7 +54,13 @@ class HttpChatClient:
                 payload = json.load(response)
         except (urllib.error.URLError, OSError, ValueError) as error:
             raise LLMError(f"chat request failed: {error}") from error
+        object.__setattr__(self, "last_usage", self._usage(payload))
         return self._content(payload)
+
+    @staticmethod
+    def _usage(payload: dict[str, Any]) -> dict[str, Any] | None:
+        usage = payload.get("usage")
+        return usage if isinstance(usage, dict) else None
 
     def _request(self, system: str, user: str) -> urllib.request.Request:
         url = self.base_url.rstrip("/") + "/chat/completions"

@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+from autopsy import telemetry
 from autopsy.attest import (
     DEFAULT_KEY_ENV,
     FALLBACK_KEY,
@@ -56,10 +57,12 @@ def build_cases(
 ) -> list[Case]:
     views = []
     for case_id, note, scenario in CASES:
-        result = scenario()
-        report = reconstructor.reconstruct(
-            case_id, result.chain, result.registry, updates=result.updates
-        )
+        with telemetry.start_case(case_id, scenario=note, world="observed"):
+            result = scenario()
+            report = reconstructor.reconstruct(
+                case_id, result.chain, result.registry, updates=result.updates
+            )
+            telemetry.verdict(case_id, report.verdict, result.chain[-1].hash).finish()
         views.append(Case(case_id=case_id, note=note, chain=result.chain, report=report))
     return views
 
@@ -141,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         help="verify an attestation file standalone and exit 0 only if it holds",
     )
     args = parser.parse_args(argv)
+    telemetry.init_from_env()
 
     if args.verify is not None:
         result = verify_file(args.verify, os.environ.get(DEFAULT_KEY_ENV, FALLBACK_KEY))
@@ -157,16 +161,22 @@ def main(argv: list[str] | None = None) -> int:
             choice = parse_poison(args.poison)
         except ValueError as error:
             parser.error(str(error))
-        result = run_live(choice)
-        engine = CounterfactualEngine(agent_factory=agent_factory, clock_factory=clock_factory)
-        reconstructor = ForensicReconstructor(counterfactual=engine)
-        report = reconstructor.reconstruct("LIVE", result.chain, result.registry)
-        case = Case(
-            case_id="LIVE",
-            note=f"you poisoned {choice.field}",
-            chain=result.chain,
-            report=report,
-        )
+        with telemetry.start_case(
+            "LIVE", scenario=f"you poisoned {choice.field}", world="observed"
+        ):
+            result = run_live(choice)
+            engine = CounterfactualEngine(
+                agent_factory=agent_factory, clock_factory=clock_factory
+            )
+            reconstructor = ForensicReconstructor(counterfactual=engine)
+            report = reconstructor.reconstruct("LIVE", result.chain, result.registry)
+            telemetry.verdict("LIVE", report.verdict, result.chain[-1].hash).finish()
+            case = Case(
+                case_id="LIVE",
+                note=f"you poisoned {choice.field}",
+                chain=result.chain,
+                report=report,
+            )
         views = [case]
     else:
         extractor = None
@@ -176,10 +186,12 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(
                     "--llm requires " + ", ".join(missing) + " in the environment"
                 )
-            extractor = extractor_from_env(
-                base_url=os.environ["AUTOPSY_LLM_BASE_URL"],
-                model=os.environ["AUTOPSY_LLM_MODEL"],
-                api_key=os.environ.get("AUTOPSY_LLM_API_KEY", ""),
+            extractor = telemetry.instrument_llm_client(
+                extractor_from_env(
+                    base_url=os.environ["AUTOPSY_LLM_BASE_URL"],
+                    model=os.environ["AUTOPSY_LLM_MODEL"],
+                    api_key=os.environ.get("AUTOPSY_LLM_API_KEY", ""),
+                )
             )
         engine = CounterfactualEngine(agent_factory=agent_factory, clock_factory=clock_factory)
         reconstructor = ForensicReconstructor(extractor=extractor, counterfactual=engine)
