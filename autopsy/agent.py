@@ -76,6 +76,10 @@ class AutopsyRuntime:
     def agent_name(self) -> str:
         return self._agent_name
 
+    @property
+    def chain(self) -> EvidenceChain:
+        return self._chain
+
     def journal_started(self, goal: str) -> None:
         self._chain.append(
             "agent.started", {"goal": goal, "agent": self._agent_name}

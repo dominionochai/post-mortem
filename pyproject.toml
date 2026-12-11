@@ -11,7 +11,8 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "sentry-sdk>=2.0"]
+sentry = ["sentry-sdk>=2.0"]
 
 [tool.setuptools.packages.find]
 include = ["autopsy*"]

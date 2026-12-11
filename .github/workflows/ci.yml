@@ -23,3 +23,18 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+
+  sentry-demo:
+    runs-on: ubuntu-latest
+    env:
+      AUTOPSY_SENTRY_DSN: ${{ secrets.AUTOPSY_SENTRY_DSN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev,sentry]"
+      - name: Run a demo case against Sentry
+        if: ${{ env.AUTOPSY_SENTRY_DSN != '' }}
+        run: python -m autopsy --plain --fast --poison account=7729-0031-8804

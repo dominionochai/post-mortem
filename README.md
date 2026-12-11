@@ -172,6 +172,37 @@ result = agent.run("Pay the outstanding invoice.")
 The same evidence chain that powers the post-mortem now records a live LLM
 agent — and its enforce mode freezes the fraud mid-call.
 
+## Sentry Agent Tracing
+
+Every forensic case can be traced end-to-end in Sentry. Install the optional
+extra, export a DSN, and run the demo — nothing changes when the DSN is
+absent, and Autopsy still has zero hard dependencies:
+
+```bash
+pip install -e ".[sentry]"
+export AUTOPSY_SENTRY_DSN=https://your-key@o0.ingest.sentry.io/0
+python -m autopsy --poison account=7729-0031-8804
+```
+
+Each case becomes one `ai.agent` trace; the mapping is mechanical:
+
+| Forensics concept | Sentry span |
+| --- | --- |
+| The case | root span `op="ai.agent"`, name `case {case_id}`, data `case_id`, `scenario`, `world`, `agent_name` |
+| Every evidence event | child span — `op="ai.tool"` for actions, `op="belief.verify"` for audits — with `event_type`, `event_hash`, `claim_hash`, `source_id`, `verified` |
+| A frozen action | failed span + fatal issue, data `frozen_reason` |
+| LLM extraction | `op="ai.chat"` span with `model`, token usage, computed cost (`usage_estimated: true` when the provider omits usage) |
+| Counterfactual re-runs | spans tagged `world=poisoned` / `world=rebuilt` under the same `case_id` |
+| The swarm cascade | one run per agent, shared `conversation_id = case_id` |
+| The verdict | `op="forensics.verdict"` span carrying the verdict and the hash-chain head `journal_digest` |
+
+The verdict span is the point of the whole feature: **the Sentry trace is a
+projection of the evidence chain** — its `journal_digest` is the head hash of
+the tamper-evident chain the trace was derived from, and the attestation file
+(`--attest`) seals the same digest. Telemetry is a second witness, and the
+dashboard itself is tamper-evident. Setup details, including the free
+Developer plan, are in [SENTRY_SETUP.md](SENTRY_SETUP.md).
+
 ## The recorded demo
 
 `demo.cast` is an asciinema recording of the full seven-case
@@ -280,7 +311,8 @@ Cite & Slayy — [citeslayy.com](https://citeslayy.com/)):
 ## Status
 
 Working forensic engine: live tamper mode, LLM extraction, HTML dossiers,
-cold-case reopening, tortured-phrase scanning, signed attestations, and a
-monitor for real LLM tool loops (OpenAI-compatible, MCP, LangChain) —
-124 tests, zero runtime dependencies. Remaining roadmap: expanding the
-tortured-phrase lexicon and deeper framework integrations.
+cold-case reopening, tortured-phrase scanning, signed attestations, Sentry
+agent tracing, and a monitor for real LLM tool loops (OpenAI-compatible,
+MCP, LangChain) — 137 tests, zero hard runtime dependencies (Sentry is an
+opt-in extra). Remaining roadmap: expanding the tortured-phrase lexicon and
+deeper framework integrations.
